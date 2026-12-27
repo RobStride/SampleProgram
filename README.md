@@ -2,16 +2,16 @@
 
 ## 一、项目简介 Project Introduction
 
-本工程为灵足时代 RS01/RobStride 电机 STM32 控制例程，核心为 `RobStride.h`/`RobStride01.cpp` 电机类库，支持灵足私有协议与MIT协议两种控制方式，实现了电机各主流控制模式（使能、失能、位置/速度/电流/运控/MIT模式、参数设置、零点、协议切换等）。
+本工程为灵足时代 RS01/RobStride 电机 STM32 控制例程，核心为 `Robstride.h`/`Robstride01.cpp` 电机类库，支持灵足私有协议与MIT协议两种控制方式，实现了电机各主流控制模式（使能、失能、位置/速度/电流/运控/MIT模式、参数设置、零点、协议切换等）。
 
-> This project is a STM32 control demo for RS01/RobStride motors from Lingzu Era. The core is the `RobStride.h`/`RobStride01.cpp` motor library, supporting both Lingzu private and MIT protocols, implementing enable/disable, position/speed/current/torque/MIT control, parameter settings, zeroing, and protocol switching.
+> This project is a STM32 control demo for RS01/RobStride motors from Lingzu Era. The core is the `Robstride.h`/`Robstride01.cpp` motor library, supporting both Lingzu private and MIT protocols, implementing enable/disable, position/speed/current/torque/MIT control, parameter settings, zeroing, and protocol switching.
 
 ---
 
 ## 二、使用说明 Getting Started
 
 - **硬件平台 Hardware Board**：正点原子精英版 STM32F103ZET6 开发板 (Waveshare/ALIENTEK Elite STM32F103ZET6 Board, 实测通过)
-- `RobStride.h`, `RobStride01.cpp` 添加到项目
+- 将 `RS/Robstride.h`、`RS/Robstride01.cpp` 和 `RS/DemoFeedback.h` 添加到项目，并将 `RS` 添加到头文件搜索路径
 - 需包含 `main.h`, `can.h`, `gpio.h`
 - CAN总线已初始化，波特率与电机设置一致
 
@@ -20,7 +20,7 @@
 核心主循环推荐如下结构（建议通过变量`mode`实现控制场景切换，每个`case`对应一种典型功能，具体见 main.c 示例）：
 
 ```c
-uint8_t mode = 0; // 外部赋值，决定当前控制功能
+volatile uint8_t mode = 24; // 外部赋值，决定当前控制功能
 
 while (1) {
     switch(mode) {
@@ -34,7 +34,7 @@ while (1) {
         // MIT协议专用接口见后面注意事项
         default: break;
     }
-    mode = 23;
+    mode = 24;
     HAL_Delay(50);
 }
 ```
@@ -44,12 +44,14 @@ while (1) {
 CAN数据接收后需调用解析函数：
 
 ```c
+#include "DemoFeedback.h"
+RobStride_Motor RobStride_01(0x7F, false);
+RobStride_Motor RobStride_MIT(0x7F, true);
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan) {
     if(HAL_CAN_GetRxMessage(hcan,CAN_RX_FIFO0,&RXHeader,RxData) == HAL_OK) {
-        if (RXHeader.IDE == CAN_ID_EXT)
-            RobStride_01.RobStride_Motor_Analysis(RxData, RXHeader.ExtId);
-        else
-            RobStride_01.RobStride_Motor_Analysis(RxData, RXHeader.StdId);
+        const uint32_t id = RXHeader.IDE == CAN_ID_EXT ? RXHeader.ExtId : RXHeader.StdId;
+        RouteDemoFeedback(RobStride_01, RobStride_MIT, RxData, RXHeader.IDE,
+                          RXHeader.RTR, RXHeader.DLC, id);
     }
 }
 ```
@@ -128,7 +130,7 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan) {
 
 ## 1. Project Introduction
 
-This project provides a STM32 (HAL) control demo for the Lingzu Era RS01/RobStride motors, based on the `RobStride.h`/`RobStride01.cpp` motor library. It supports both Lingzu private and MIT protocols, enabling all major control modes (enable, disable, position/speed/current/torque/MIT mode, parameter setting, zeroing, protocol switching, etc.).
+This project provides a STM32 (HAL) control demo for the Lingzu Era RS01/RobStride motors, based on the `Robstride.h`/`Robstride01.cpp` motor library. It supports both Lingzu private and MIT protocols, enabling all major control modes (enable, disable, position/speed/current/torque/MIT mode, parameter setting, zeroing, protocol switching, etc.).
 
 ---
 
@@ -136,7 +138,7 @@ This project provides a STM32 (HAL) control demo for the Lingzu Era RS01/RobStri
 
 - **Hardware Board:** ALIENTEK (Waveshare) Elite STM32F103ZET6 Development Board (tested stable)
 - Project requires STM32CubeMX/Keil or any STM32 HAL-based project
-- Add `RobStride.h` and `RobStride01.cpp` to your project
+- Add `RS/Robstride.h`, `RS/Robstride01.cpp` and `RS/DemoFeedback.h` to your project. Include `RS` in the header search path.
 - Include `main.h`, `can.h`, `gpio.h`
 - CAN bus must be initialized and the baud rate must match the motor setting
 
@@ -145,7 +147,7 @@ This project provides a STM32 (HAL) control demo for the Lingzu Era RS01/RobStri
 It is recommended to use a variable `mode` to switch between different control functions. Each `case` corresponds to a typical function. For details, see the example `main.c`.
 
 ```c
-uint8_t mode = 0; // Set by external input, determines the current function
+volatile uint8_t mode = 24; // Set by external input, determines the current function
 while (1) {
     switch(mode) {
         case 0: RobStride_01.Enable_Motor(); break;
@@ -167,12 +169,14 @@ while (1) {
 After receiving CAN data, call the analysis function:
 
 ```c
+#include "DemoFeedback.h"
+RobStride_Motor RobStride_01(0x7F, false);
+RobStride_Motor RobStride_MIT(0x7F, true);
 void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan) {
     if(HAL_CAN_GetRxMessage(hcan,CAN_RX_FIFO0,&RXHeader,RxData) == HAL_OK) {
-        if (RXHeader.IDE == CAN_ID_EXT)
-            RobStride_01.RobStride_Motor_Analysis(RxData, RXHeader.ExtId);
-        else
-            RobStride_01.RobStride_Motor_Analysis(RxData, RXHeader.StdId);
+        const uint32_t id = RXHeader.IDE == CAN_ID_EXT ? RXHeader.ExtId : RXHeader.StdId;
+        RouteDemoFeedback(RobStride_01, RobStride_MIT, RxData, RXHeader.IDE,
+                          RXHeader.RTR, RXHeader.DLC, id);
     }
 }
 ```
