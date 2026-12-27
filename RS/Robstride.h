@@ -145,6 +145,9 @@ public:
 	
 
 	bool Get_MIT_Mode();
+	// RS01 section 6.7: only 0xFF clears faults. A query never clears them.
+	void ClearMITFaults() { RobStride_Motor_MIT_ClearOrCheckError(0xFF); }
+	void QueryMITFaults() { RobStride_Motor_MIT_ClearOrCheckError(0x00); }
 	MIT_TYPE get_MIT_Type();
 	void RobStride_Motor_MIT_Control(float Angle, float Speed, float Kp, float Kd, float Torque);
 	void RobStride_Motor_MIT_PositionControl(float position_rad, float speed_rad_per_s);

@@ -185,7 +185,7 @@ int main(void)
             RobStride_01.RobStride_Motor_MIT_SetZeroPos();
             break;
         case 17: // MIT 清错
-            RobStride_01.RobStride_Motor_MIT_ClearOrCheckError(0x01);
+            RobStride_01.ClearMITFaults();
             break;
         case 18: // MIT 设置电机运行模式
             RobStride_01.RobStride_Motor_MIT_SetMotorType(0x01);
