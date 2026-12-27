@@ -22,6 +22,9 @@ uint32_t Mailbox; // 定义邮箱变量
 RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 {
 	CAN_ID = CAN_Id;	
+	pending_private_id = 0;
+	private_id_time = 0;
+	private_uid_valid = false;
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
 	MIT_Mode = MIT_mode;
@@ -30,6 +33,9 @@ RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 RobStride_Motor::RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uint8_t CAN_Id, bool MIT_mode)
 {
 	CAN_ID = CAN_Id;	
+	pending_private_id = 0;
+	private_id_time = 0;
+	private_uid_valid = false;
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
 	Motor_Offset_MotoFunc = Offset_MotoFunc;
@@ -133,6 +139,24 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 	}
 	else 
 	{
+		// Type 0 uses the new address immediately. Match both the pending ID and UID.
+		if ((ID_ExtId & 0x1FFF00FFUL) == 0xFE) {
+			const uint8_t source = uint8_t(ID_ExtId >> 8);
+			uint64_t uid;
+			memcpy(&uid, DataFrame, sizeof(uid));
+			if (source == CAN_ID) {
+				if (!pending_private_id) {
+					Unique_ID = uid;
+					private_uid_valid = true;
+				}
+			} else if (pending_private_id && source == pending_private_id &&
+					   uint32_t(HAL_GetTick() - private_id_time) < 50U &&
+					   private_uid_valid && uid == Unique_ID) {
+				CAN_ID = source;
+				pending_private_id = 0;
+			}
+			return;
+		}
 		if (uint8_t((ID_ExtId&0xFF00)>>8) == CAN_ID)
 		{		
 			if (int((ID_ExtId&0x3F000000)>>24) == 2)
@@ -196,11 +220,6 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 						}
 				}
 			}
-			else if ((uint8_t)((ID_ExtId & 0xFF)) == 0xFE)
-			{
-				CAN_ID = uint8_t((ID_ExtId & 0xFF00)>>8);	
-				memcpy(&Unique_ID, DataFrame, 8);
-			}
 		}
 	}
 }
@@ -212,13 +231,18 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 *******************************************************************************/
 void RobStride_Motor::RobStride_Get_CAN_ID()
 {
+	RequestIdentity();
+}
+
+bool RobStride_Motor::RequestIdentity()
+{
 		uint8_t txdata[8] = {0};						   	//发送数据
-		CAN_TxHeaderTypeDef TxMessage; 	//发送邮箱
+		CAN_TxHeaderTypeDef TxMessage = {}; 	//发送邮箱
 		TxMessage.IDE = CAN_ID_EXT;
 		TxMessage.RTR = CAN_RTR_DATA;
 		TxMessage.DLC = 8;
 		TxMessage.ExtId = Communication_Type_Get_ID<<24|Master_CAN_ID <<8|CAN_ID;
-  HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox); // 发送CAN消息
+	return HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox) == HAL_OK;
 }
 /*******************************************************************************
 * @功能     		: RobStride电机运控模式  （通信类型1）
@@ -647,16 +671,35 @@ void RobStride_Motor::Get_RobStride_Motor_parameter(uint16_t Index)
 * @返回值 			: void
 * @概述  				: None
 *******************************************************************************/
-void RobStride_Motor::Set_CAN_ID(uint8_t Set_CAN_ID)
+void RobStride_Motor::Set_CAN_ID(uint8_t new_id)
 {
+	RequestCANIDChange(new_id);
+}
+
+bool RobStride_Motor::RequestCANIDChange(uint8_t new_id)
+{
+	if (MIT_Mode || !new_id || new_id == CAN_ID || new_id == Master_CAN_ID) return false;
+	if (pending_private_id && uint32_t(HAL_GetTick() - private_id_time) < 50U) return false;
+	pending_private_id = 0;
+	private_uid_valid = false;
+	if (!RequestIdentity()) return false;
+	for (int i = 0; i < 20 && !private_uid_valid; ++i) HAL_Delay(1);
+	if (!private_uid_valid) return false;
 	Disenable_Motor(0);
-	uint8_t txdata[8] = {0};						   	//发送数据
-	CAN_TxHeaderTypeDef TxMessage; 	//发送邮箱
+	uint8_t txdata[8] = {0};
+	CAN_TxHeaderTypeDef TxMessage = {};
 	TxMessage.IDE = CAN_ID_EXT;
 	TxMessage.RTR = CAN_RTR_DATA;
 	TxMessage.DLC = 8;
-	TxMessage.ExtId = Communication_Type_Can_ID<<24|Set_CAN_ID<<16|Master_CAN_ID<<8|CAN_ID;
-  HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox); // 发送CAN消息
+	TxMessage.ExtId = Communication_Type_Can_ID<<24 | new_id<<16 | Master_CAN_ID<<8 | CAN_ID;
+	private_id_time = HAL_GetTick();
+	pending_private_id = new_id;
+	if (HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox) != HAL_OK) {
+		pending_private_id = 0;
+		return false;
+	}
+	// The receive callback updates the address after the matching broadcast.
+	return true;
 }
 /*******************************************************************************
 * @功能     		: RobStride电机设置机械零点 （通信类型6）
