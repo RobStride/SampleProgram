@@ -123,7 +123,10 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 				Pos_Info.Angle =  uint16_to_float((DataFrame[1]<<8) | (DataFrame[2]),P_MIN,P_MAX,16);
 				Pos_Info.Speed =  uint16_to_float((DataFrame[3]<<4) | (DataFrame[4]>>4),V_MIN,V_MAX,12);
 				Pos_Info.Torque = uint16_to_float((DataFrame[4]<<8) | (DataFrame[5]),T_MIN,T_MAX,12);
-				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
+				Pos_Info.pattern = DataFrame[6] >> 6;
+				Pos_Info.mit_fault = (DataFrame[6] & 0x20) != 0;
+				Pos_Info.mit_warning = (DataFrame[6] & 0x10) != 0;
+				Pos_Info.Temp = (((DataFrame[6] & 0x0F) << 8) | DataFrame[7]) * 0.1f;
 			}
 		}
 		else

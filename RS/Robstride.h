@@ -74,6 +74,8 @@ class data_read_write			//可读写的参数
 };
 typedef struct
 {
+	bool mit_fault;
+	bool mit_warning;
 	float Angle;
 	float Speed;
 	float Torque;
