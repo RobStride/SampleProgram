@@ -1,7 +1,17 @@
 #include "RobStride.h"
 #include "string.h"
- #define P_MIN -12.5f
- #define P_MAX 12.5f
+// RS01 CAN 2.0 manual 260713, sections 4.1.2 and 6.1/6.5.
+// Override at build time only for firmware documented with a different span.
+#ifndef ROBSTRIDE_PRIVATE_ANGLE_MAX
+#define ROBSTRIDE_PRIVATE_ANGLE_MAX 12.566370614359172f  // 4*pi radians
+#endif
+#ifndef ROBSTRIDE_MIT_ANGLE_MAX
+#define ROBSTRIDE_MIT_ANGLE_MAX 12.57f
+#endif
+#define P_MIN (-ROBSTRIDE_PRIVATE_ANGLE_MAX)
+#define P_MAX ROBSTRIDE_PRIVATE_ANGLE_MAX
+#define MIT_P_MIN (-ROBSTRIDE_MIT_ANGLE_MAX)
+#define MIT_P_MAX ROBSTRIDE_MIT_ANGLE_MAX
  #define V_MIN -44.0f 
  #define V_MAX 44.0f
  #define KP_MIN 0.0f
@@ -120,7 +130,7 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 			}
 			else
 			{
-				Pos_Info.Angle =  uint16_to_float((DataFrame[1]<<8) | (DataFrame[2]),P_MIN,P_MAX,16);
+				Pos_Info.Angle =  uint16_to_float((DataFrame[1]<<8) | (DataFrame[2]),MIT_P_MIN,MIT_P_MAX,16);
 				Pos_Info.Speed =  uint16_to_float((DataFrame[3]<<4) | (DataFrame[4]>>4),V_MIN,V_MAX,12);
 				Pos_Info.Torque = uint16_to_float((DataFrame[4]<<8) | (DataFrame[5]),T_MIN,T_MAX,12);
 				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
@@ -373,8 +383,8 @@ void RobStride_Motor::RobStride_Motor_MIT_Control(float Angle, float Speed, floa
 	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
 	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
 	txMsg.DLC = 8; 	//设置数据长度
-	txdata[0] = float_to_uint(Angle, P_MIN,P_MAX, 16)>>8;
-	txdata[1] = float_to_uint(Angle, P_MIN,P_MAX, 16);
+	txdata[0] = float_to_uint(Angle, MIT_P_MIN,MIT_P_MAX, 16)>>8;
+	txdata[1] = float_to_uint(Angle, MIT_P_MIN,MIT_P_MAX, 16);
 	txdata[2] = float_to_uint(Speed, V_MIN,V_MAX, 12)>>4;
 	txdata[3] = float_to_uint(Speed, V_MIN,V_MAX, 12)<<4 | float_to_uint(Kp, KP_MIN, KP_MAX, 12)>>8;
 	txdata[4] = float_to_uint(Kp, KP_MIN, KP_MAX, 12);
