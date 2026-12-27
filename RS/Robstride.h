@@ -106,8 +106,12 @@ enum MIT_TYPE
 class RobStride_Motor
 {
 private:		
-	uint8_t CAN_ID;						//CAN ID   (默认127(0x7f) 可以通过上位机和通信类型1查看)
+	volatile uint8_t CAN_ID;						//CAN ID   (默认127(0x7f) 可以通过上位机和通信类型1查看)
 	uint64_t Unique_ID;					//64位MCU唯一标识符
+	volatile uint8_t pending_private_id;
+	volatile uint32_t private_id_time;
+	volatile bool private_uid_valid;
+	bool RequestIdentity();
 	uint16_t Master_CAN_ID;		//主机ID  （会在初始化函数中设定为0x1F）
 	float (*Motor_Offset_MotoFunc)(float Motor_Tar);
 
@@ -159,6 +163,8 @@ public:
 	void RobStride_Motor_BaudRateChange(uint8_t F_CMD);
 	void RobStride_Motor_ProactiveEscalationSet(uint8_t F_CMD);
 	void RobStride_Motor_MIT_MotorModeSet(uint8_t F_CMD);
+	// True means queued. The address changes only after the matching UID reply.
+	bool RequestCANIDChange(uint8_t new_id);
 };
 
 
