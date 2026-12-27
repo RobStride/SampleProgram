@@ -496,16 +496,17 @@ void RobStride_Motor::RobStride_Motor_Speed_control(float Speed, float limit_cur
 {
 	Motor_Set_All.set_speed = Speed;
 	Motor_Set_All.set_limit_cur = limit_cur;
-	if (drw.run_mode.data != 2)
+	const bool entering = drw.run_mode.data != Speed_control_mode;
+	if (entering)
 	{
 		Set_RobStride_Motor_parameter(0X7005, Speed_control_mode, Set_mode);		//设置电机模式
 		Get_RobStride_Motor_parameter(0x7005);
 		Enable_Motor();
 		Motor_Set_All.set_motor_mode = Speed_control_mode;
-		Set_RobStride_Motor_parameter(0X7018, Motor_Set_All.set_limit_cur, Set_parameter);
-		Set_RobStride_Motor_parameter(0X7022, 10, Set_parameter);	
-//		Set_RobStride_Motor_parameter(0X7022, Motor_Set_All.set_acceleration, Set_parameter);	
 	}
+	// Apply the requested current limit even if velocity mode is already active.
+	Set_RobStride_Motor_parameter(0X7018, Motor_Set_All.set_limit_cur, Set_parameter);
+	if (entering) Set_RobStride_Motor_parameter(0X7022, 10, Set_parameter);
 	Set_RobStride_Motor_parameter(0X700A, Motor_Set_All.set_speed, Set_parameter);
 }
 /*******************************************************************************
