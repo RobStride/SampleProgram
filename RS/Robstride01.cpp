@@ -442,18 +442,15 @@ void RobStride_Motor::RobStride_Motor_Pos_control(float Speed, float Angle)
 {
 		Motor_Set_All.set_speed = Speed;
 		Motor_Set_All.set_angle = Angle;
-//		Motor_Set_All.set_limit_speed = vel_max;
-//		Motor_Set_All.set_acceleration = acc_set;
-//		if (drw.run_mode.data != 1 && Pos_Info.pattern == 2)
-		if (drw.run_mode.data != 1)
+		if (drw.run_mode.data != Pos_control_mode)
 		{
 			Set_RobStride_Motor_parameter(0X7005, Pos_control_mode, Set_mode);		//设置电机模式
 			Get_RobStride_Motor_parameter(0x7005);
 			Motor_Set_All.set_motor_mode = Pos_control_mode;
 			Enable_Motor();
-			Set_RobStride_Motor_parameter(0X7024, Motor_Set_All.set_limit_speed, Set_parameter);
-			Set_RobStride_Motor_parameter(0X7025, Motor_Set_All.set_acceleration, Set_parameter);
 		}	
+		// Leave the configured acceleration unchanged. This API only accepts speed.
+		Set_RobStride_Motor_parameter(0X7024, Motor_Set_All.set_speed, Set_parameter);
 		HAL_Delay(1);
 		Set_RobStride_Motor_parameter(0X7016, Motor_Set_All.set_angle, Set_parameter);
 }
