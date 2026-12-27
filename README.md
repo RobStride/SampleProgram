@@ -140,6 +140,24 @@ This project provides a STM32 (HAL) control demo for the Lingzu Era RS01/RobStri
 - Include `main.h`, `can.h`, `gpio.h`
 - CAN bus must be initialized and the baud rate must match the motor setting
 
+### Command completion
+
+Send from a single foreground task, with SysTick running and only the receive
+interrupt enabled on bxCAN. For private motion commands the driver polls the selected mailbox for TXOK.
+A transfer fails if no mailbox becomes free, a request stalls, or the HAL
+reports an error. Each wait is bounded to 20 one-millisecond delay calls.
+Private mode changes also require a fresh stop response, a successful
+`0x7005` readback, and running feedback before writing targets. Each Type 18
+write in a motion sequence requires fresh fault-free Type 2 feedback in the
+expected state. Disable unsolicited reporting during setup because the
+status does not identify the write or confirm its value. Use a parameter
+readback to verify the actual setting.
+
+For private commands in cases 0–10, check `last_command_ok` in the demo. A failed
+sequence skips remaining targets and attempts to stop if already enabled.
+A broken bus can prevent that stop. Check feedback and the cause of the
+failure before retrying. Run `bash tests/run.sh` for mock HAL tests on Linux.
+
 ### Main Loop Example
 
 It is recommended to use a variable `mode` to switch between different control functions. Each `case` corresponds to a typical function. For details, see the example `main.c`.
