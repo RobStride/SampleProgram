@@ -118,12 +118,16 @@ private:
 	MIT_TYPE MIT_Type;		//MIT模式类型
 
 	void Set_MIT_Mode(bool MIT_Mode);
+	volatile bool mit_fault_pending;
+	volatile uint32_t mit_query_time;
+	volatile uint32_t mit_fault_word;
 	void Set_MIT_Type(MIT_TYPE MIT_Type);
 
 public:
 	float output;
 	int Can_Motor;
 	Motor_Pos_RobStride_Info Pos_Info;		//回传值
+	uint32_t MITFaultWord() const { return mit_fault_word; }
 	data_read_write drw;      						//电机数据
 	RobStride_Motor(uint8_t CAN_Id, bool MIT_Mode);
 	RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uint8_t CAN_Id, bool MIT_mode);

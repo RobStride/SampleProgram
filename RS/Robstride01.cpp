@@ -26,6 +26,9 @@ RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 	Motor_Set_All.set_motor_mode = move_control_mode;
 	MIT_Mode = MIT_mode;
 	MIT_Type = operationControl;
+	mit_fault_pending = false;
+	mit_query_time = 0;
+	mit_fault_word = 0;
 }
 RobStride_Motor::RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uint8_t CAN_Id, bool MIT_mode)
 {
@@ -35,6 +38,9 @@ RobStride_Motor::RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uin
 	Motor_Offset_MotoFunc = Offset_MotoFunc;
 	MIT_Mode = MIT_mode;
 	MIT_Type = operationControl;
+	mit_fault_pending = false;
+	mit_query_time = 0;
+	mit_fault_word = 0;
 }
 /*******************************************************************************
 * @功能     		: uint16_t型转float型浮点数
@@ -91,9 +97,9 @@ uint8_t mapFaults(uint16_t fault16) {
 
     if (fault16 & (1 << 14)) fault8 |= (1 << 4); // 过载故障
     if (fault16 & (1 << 7))  fault8 |= (1 << 5); // 未标定
-    if (fault16 & (1 << 3))  fault8 |= (1 << 3); // 磁编码故障
+    // Fault bit 3 is overvoltage. Keep it in the full word, not the encoder flag.
     if (fault16 & (1 << 2))  fault8 |= (1 << 0); // 欠压故障
-    if (fault16 & (1 << 1))  fault8 |= (1 << 1); // 驱动故障
+    if (fault16 & ((1 << 1) | (1 << 4) | (1 << 5))) fault8 |= (1 << 1);
     if (fault16 & (1 << 0))  fault8 |= (1 << 2); // 过温
 
     return fault8;
@@ -110,13 +116,17 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 {
 	if(MIT_Mode)
 	{
-		if((ID_ExtId & 0xFF) == 0XFD)
+		if (ID_ExtId == Master_CAN_ID && DataFrame[0] == CAN_ID)
 		{
-			if(DataFrame[3] == 0x00 && DataFrame[4] == 0x00 && DataFrame[5] == 0x00 && DataFrame[6] == 0x00 && DataFrame[7] == 0x00)
+			// Status and fault responses share one ID. Serialize MIT queries on this motor.
+			if (mit_fault_pending && uint32_t(HAL_GetTick() - mit_query_time) < 20U &&
+				DataFrame[5] == 0 && DataFrame[6] == 0 && DataFrame[7] == 0)
 			{
-				uint16_t fault16 = 0;
-				memcpy(&fault16, &DataFrame[1], 2);
-				error_code = mapFaults(fault16);
+				mit_fault_pending = false;
+				mit_fault_word = uint32_t(DataFrame[1]) | (uint32_t(DataFrame[2]) << 8) |
+					(uint32_t(DataFrame[3]) << 16) | (uint32_t(DataFrame[4]) << 24);
+				error_code = mapFaults(uint16_t(mit_fault_word));
+				if (mit_fault_word & (1UL << 16)) error_code |= (1U << 1);
 			}
 			else
 			{
@@ -126,7 +136,7 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
 			}
 		}
-		else
+		else if (ID_ExtId == CAN_ID)
 		{
 		    memcpy(&Unique_ID, DataFrame, 8);
 		}
@@ -319,7 +329,10 @@ void RobStride_Motor::RobStride_Motor_MIT_ClearOrCheckError(uint8_t F_CMD)
 	txdata[5] = 0xFF;
 	txdata[6] = F_CMD;
 	txdata[7] = 0xFB;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox); 	//发送CAN消息
+	mit_query_time = HAL_GetTick();
+	mit_fault_pending = F_CMD != 0xFF;
+	if (HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) != HAL_OK)
+		mit_fault_pending = false;
 }
 
 //MIT设置电机运行模式
