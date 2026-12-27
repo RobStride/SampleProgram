@@ -121,6 +121,8 @@ private:
 	void Set_MIT_Type(MIT_TYPE MIT_Type);
 
 public:
+	// Use ReceiveFrame from the HAL callback. The legacy parser assumes a complete data frame.
+	void ReceiveFrame(uint8_t* data, uint32_t id, uint32_t ide, uint32_t rtr, uint32_t dlc);
 	float output;
 	int Can_Motor;
 	Motor_Pos_RobStride_Info Pos_Info;		//»Ø´«Öµ
