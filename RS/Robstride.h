@@ -149,8 +149,8 @@ public:
 	void RobStride_Motor_MIT_Control(float Angle, float Speed, float Kp, float Kd, float Torque);
 	void RobStride_Motor_MIT_PositionControl(float position_rad, float speed_rad_per_s);
 	void RobStride_Motor_MIT_SpeedControl(float speed_rad_per_s, float current_limit);
-	void RobStride_Motor_MIT_Enable();
-	void RobStride_Motor_MIT_Disable();
+	bool RobStride_Motor_MIT_Enable();
+	bool RobStride_Motor_MIT_Disable();
 	void RobStride_Motor_MIT_SetZeroPos();
 	void RobStride_Motor_MIT_ClearOrCheckError(uint8_t F_CMD);
 	void RobStride_Motor_MIT_SetMotorType(uint8_t F_CMD);

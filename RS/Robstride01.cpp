@@ -265,12 +265,13 @@ void RobStride_Motor::RobStride_Motor_move_control(float Torque, float Angle, fl
   HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox); // 发送CAN消息
 }
 //MIT模式使能
-void RobStride_Motor::RobStride_Motor_MIT_Enable()
+bool RobStride_Motor::RobStride_Motor_MIT_Enable()
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID;
 	txMsg.IDE = CAN_ID_STD;
+	txMsg.RTR = CAN_RTR_DATA;
 	txMsg.DLC = 8;
 	txdata[0] = 0xFF;
 	txdata[1] = 0xFF;
@@ -280,16 +281,17 @@ void RobStride_Motor::RobStride_Motor_MIT_Enable()
 	txdata[5] = 0xFF;
 	txdata[6] = 0xFF;
 	txdata[7] = 0xFC;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox);
+	return HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT模式失能
-void RobStride_Motor::RobStride_Motor_MIT_Disable()
+bool RobStride_Motor::RobStride_Motor_MIT_Disable()
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID;
 	txMsg.IDE = CAN_ID_STD;
+	txMsg.RTR = CAN_RTR_DATA;
 	txMsg.DLC = 8;
 	txdata[0] = 0xFF;
 	txdata[1] = 0xFF;
@@ -299,7 +301,7 @@ void RobStride_Motor::RobStride_Motor_MIT_Disable()
 	txdata[5] = 0xFF;
 	txdata[6] = 0xFF;
 	txdata[7] = 0xFD;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox);
+	return HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT模式清除或检查错误
