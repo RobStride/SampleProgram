@@ -98,7 +98,13 @@ uint8_t mapFaults(uint16_t fault16) {
 
     return fault8;
 }
-//int count_num = 0 ;
+void RobStride_Motor::ReceiveFrame(uint8_t* data, uint32_t id, uint32_t ide, uint32_t rtr, uint32_t dlc)
+{
+	if (!data || dlc != 8 || rtr != CAN_RTR_DATA) return;
+	if (ide != (MIT_Mode ? CAN_ID_STD : CAN_ID_EXT)) return;
+	RobStride_Motor_Analysis(data, id);
+}
+
 /*******************************************************************************
 * @功能     	: 接收处理函数		（通信类型2 17应答帧 0应答帧）
 * @参数1        : 接收到的数据
@@ -110,7 +116,7 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 {
 	if(MIT_Mode)
 	{
-		if((ID_ExtId & 0xFF) == 0XFD)
+		if (ID_ExtId == Master_CAN_ID && DataFrame[0] == CAN_ID)
 		{
 			if(DataFrame[3] == 0x00 && DataFrame[4] == 0x00 && DataFrame[5] == 0x00 && DataFrame[6] == 0x00 && DataFrame[7] == 0x00)
 			{
@@ -126,7 +132,7 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
 			}
 		}
-		else
+		else if (ID_ExtId == CAN_ID)
 		{
 		    memcpy(&Unique_ID, DataFrame, 8);
 		}
