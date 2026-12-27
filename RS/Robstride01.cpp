@@ -21,6 +21,9 @@ uint32_t Mailbox; // 定义邮箱变量
 *******************************************************************************/
 RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 {
+	pending_mit_id = 0;
+	mit_id_time = 0;
+	have_mit_uid = false;
 	CAN_ID = CAN_Id;	
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
@@ -29,6 +32,9 @@ RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 }
 RobStride_Motor::RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uint8_t CAN_Id, bool MIT_mode)
 {
+	pending_mit_id = 0;
+	mit_id_time = 0;
+	have_mit_uid = false;
 	CAN_ID = CAN_Id;	
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
@@ -108,6 +114,17 @@ uint8_t mapFaults(uint16_t fault16) {
 *******************************************************************************/
 void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_ExtId)
 {
+	if (MIT_Mode && pending_mit_id && ID_ExtId == pending_mit_id &&
+		uint32_t(HAL_GetTick() - mit_id_time) < 50U) {
+		uint64_t uid;
+		memcpy(&uid, DataFrame, sizeof(uid));
+		if (have_mit_uid && uid != Unique_ID) return;
+		Unique_ID = uid;
+		have_mit_uid = true;
+		CAN_ID = pending_mit_id;
+		pending_mit_id = 0;
+		return;
+	}
 	if(MIT_Mode)
 	{
 		if((ID_ExtId & 0xFF) == 0XFD)
@@ -126,9 +143,10 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
 			}
 		}
-		else
+		else if (ID_ExtId == CAN_ID)
 		{
 		    memcpy(&Unique_ID, DataFrame, 8);
+			have_mit_uid = true;
 		}
 	}
 	else 
@@ -343,23 +361,24 @@ void RobStride_Motor::RobStride_Motor_MIT_SetMotorType(uint8_t F_CMD)
 }
 
 //MIT设置电机ID
-void RobStride_Motor::RobStride_Motor_MIT_SetMotorId(uint8_t F_CMD)
+bool RobStride_Motor::RobStride_Motor_MIT_SetMotorId(uint8_t F_CMD)
 {
-    uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
-	txMsg.StdId = CAN_ID; 	//设置标准ID
-	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
-	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
-	txMsg.DLC = 8; 	//设置数据长度
-	txdata[0] = 0xFF;
-	txdata[1] = 0xFF;
-	txdata[2] = 0xFF;
-	txdata[3] = 0xFF;
-	txdata[4] = 0xFF;
-	txdata[5] = 0xFF;
-	txdata[6] = F_CMD;
-	txdata[7] = 0x01;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox); 	//发送CAN消息
+	if (!F_CMD || F_CMD > 0x7F || F_CMD == CAN_ID) return false;
+	if (pending_mit_id && uint32_t(HAL_GetTick() - mit_id_time) < 50U) return false;
+	uint8_t txdata[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, F_CMD, 0xFA};
+	CAN_TxHeaderTypeDef txMsg = {};
+	txMsg.StdId = CAN_ID;
+	txMsg.IDE = CAN_ID_STD;
+	txMsg.RTR = CAN_RTR_DATA;
+	txMsg.DLC = 8;
+	mit_id_time = HAL_GetTick();
+	pending_mit_id = F_CMD;
+	if (HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) != HAL_OK) {
+		pending_mit_id = 0;
+		return false;
+	}
+	// Queued only. MotorId() changes upon the identification reply.
+	return true;
 }
 
 
