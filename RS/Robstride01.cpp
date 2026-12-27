@@ -1,4 +1,4 @@
-#include "RobStride.h"
+#include "Robstride.h"
 #include "string.h"
  #define P_MIN -12.5f
  #define P_MAX 12.5f
