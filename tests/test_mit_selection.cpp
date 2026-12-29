@@ -22,7 +22,9 @@ int main() {
     assert(!motor.StartMIT(operationControl));
     assert(sent.back().data[7] == 0xFD);
     sent.clear();
+    assert(!motor.StartMIT(operationControl) && sent.empty()); // Latched fault
+    RobStride_Motor silent(0x7F, true);
     on_send = nullptr;
-    assert(!motor.StartMIT(operationControl));
+    assert(!silent.StartMIT(operationControl));
     assert(sent.size() == 1 && sent[0].data[6] == 0);
 }

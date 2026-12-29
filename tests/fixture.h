@@ -38,6 +38,7 @@ HAL_StatusTypeDef HAL_CAN_AbortTxRequest(CAN_HandleTypeDef*, uint32_t mailbox) {
     return HAL_OK;
 }
 uint32_t ticks;
+uint32_t test_primask, test_rx_pending;
 uint32_t HAL_GetTick() { return ticks; }
 void HAL_Delay(uint32_t ms) { ticks += ms; }
 std::vector<Frame> sent;

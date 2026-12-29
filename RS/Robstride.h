@@ -102,6 +102,10 @@ enum MIT_TYPE
     speedControl = 2
 };
 
+enum MITDiagnosticState {
+    MITIdle, MITAwaitingReply, MITReplyObserved, MITTimedOut, MITClearQueued, MITSendFailed
+};
+
 //RobStride_Motor电机
 class RobStride_Motor
 {
@@ -122,7 +126,12 @@ private:
 	MIT_TYPE MIT_Type;		//MIT模式类型
 
 	void Set_MIT_Mode(bool MIT_Mode);
-	volatile bool mit_fault_pending;
+	volatile MITDiagnosticState mit_diagnostic;
+	volatile bool mit_fault_latched;
+	volatile uint32_t mit_generation;
+	bool mit_starting;
+	bool MITStartupBlocked() const;
+	void WaitForMITStatus(uint32_t previous);
 	volatile uint32_t mit_query_time;
 	volatile uint32_t mit_fault_word;
 	void Set_MIT_Type(MIT_TYPE MIT_Type);
@@ -131,6 +140,11 @@ public:
 	float output;
 	int Can_Motor;
 	Motor_Pos_RobStride_Info Pos_Info;		//回传值
+	MITDiagnosticState MITDiagnosticStatus() const;
+	bool MITFaultLatched() const { return mit_fault_latched; }
+	uint32_t MITGeneration() const { return mit_generation; }
+	// Caller must independently verify a safe, quiet, fault-free session.
+	bool AcknowledgeMITResync(uint32_t observed_generation);
 	uint32_t MITFaultWord() const { return mit_fault_word; }
 	data_read_write drw;      						//电机数据
 	RobStride_Motor(uint8_t CAN_Id, bool MIT_Mode);
