@@ -1,4 +1,4 @@
-#include "RobStride.h"
+#include "Robstride.h"
 #include "string.h"
  #define P_MIN -12.5f
  #define P_MAX 12.5f
@@ -24,7 +24,10 @@ RobStride_Motor::RobStride_Motor(uint8_t CAN_Id, bool MIT_mode)
 	CAN_ID = CAN_Id;	
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
+	mit_target_queued = false;
 	MIT_Mode = MIT_mode;
+	mit_status_count = 0;
+	mit_state = 0;
 	MIT_Type = operationControl;
 	mit_fault_pending = false;
 	mit_query_time = 0;
@@ -36,7 +39,10 @@ RobStride_Motor::RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uin
 	Master_CAN_ID = 0xFD;	
 	Motor_Set_All.set_motor_mode = move_control_mode;
 	Motor_Offset_MotoFunc = Offset_MotoFunc;
+	mit_target_queued = false;
 	MIT_Mode = MIT_mode;
+	mit_status_count = 0;
+	mit_state = 0;
 	MIT_Type = operationControl;
 	mit_fault_pending = false;
 	mit_query_time = 0;
@@ -132,6 +138,8 @@ void RobStride_Motor::RobStride_Motor_Analysis(uint8_t *DataFrame,uint32_t ID_Ex
 			{
 				Pos_Info.Angle =  uint16_to_float((DataFrame[1]<<8) | (DataFrame[2]),P_MIN,P_MAX,16);
 				Pos_Info.Speed =  uint16_to_float((DataFrame[3]<<4) | (DataFrame[4]>>4),V_MIN,V_MAX,12);
+				mit_state = DataFrame[6] & 0xE0;
+				++mit_status_count;
 				Pos_Info.Torque = uint16_to_float((DataFrame[4]<<8) | (DataFrame[5]),T_MIN,T_MAX,12);
 				Pos_Info.Temp = ((DataFrame[6]<<8) | DataFrame[7])*0.1;
 			}
@@ -275,12 +283,13 @@ void RobStride_Motor::RobStride_Motor_move_control(float Torque, float Angle, fl
   HAL_CAN_AddTxMessage(&hcan, &TxMessage, txdata, &Mailbox); // 发送CAN消息
 }
 //MIT模式使能
-void RobStride_Motor::RobStride_Motor_MIT_Enable()
+bool RobStride_Motor::RobStride_Motor_MIT_Enable()
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID;
 	txMsg.IDE = CAN_ID_STD;
+	txMsg.RTR = CAN_RTR_DATA;
 	txMsg.DLC = 8;
 	txdata[0] = 0xFF;
 	txdata[1] = 0xFF;
@@ -290,16 +299,17 @@ void RobStride_Motor::RobStride_Motor_MIT_Enable()
 	txdata[5] = 0xFF;
 	txdata[6] = 0xFF;
 	txdata[7] = 0xFC;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox);
+	return HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT模式失能
-void RobStride_Motor::RobStride_Motor_MIT_Disable()
+bool RobStride_Motor::RobStride_Motor_MIT_Disable()
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID;
 	txMsg.IDE = CAN_ID_STD;
+	txMsg.RTR = CAN_RTR_DATA;
 	txMsg.DLC = 8;
 	txdata[0] = 0xFF;
 	txdata[1] = 0xFF;
@@ -309,7 +319,7 @@ void RobStride_Motor::RobStride_Motor_MIT_Disable()
 	txdata[5] = 0xFF;
 	txdata[6] = 0xFF;
 	txdata[7] = 0xFD;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox);
+	return HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT模式清除或检查错误
@@ -338,8 +348,13 @@ void RobStride_Motor::RobStride_Motor_MIT_ClearOrCheckError(uint8_t F_CMD)
 //MIT设置电机运行模式
 void RobStride_Motor::RobStride_Motor_MIT_SetMotorType(uint8_t F_CMD)
 {
+	QueueMITType(F_CMD);
+}
+
+bool RobStride_Motor::QueueMITType(uint8_t F_CMD)
+{
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID; 	//设置标准ID
 	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
 	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
@@ -352,7 +367,27 @@ void RobStride_Motor::RobStride_Motor_MIT_SetMotorType(uint8_t F_CMD)
 	txdata[5] = 0xFF;
 	txdata[6] = F_CMD;
 	txdata[7] = 0xFC;
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox); 	//发送CAN消息
+	return HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
+}
+
+// Section 6.9 replies with operating state, not an echo of the control type.
+// Start from reset. Require fresh, fault-free feedback before issuing a target.
+bool RobStride_Motor::StartMIT(MIT_TYPE mode)
+{
+	if (!MIT_Mode || mode < operationControl || mode > speedControl) return false;
+	uint32_t previous = mit_status_count;
+	if (!QueueMITType(mode)) return false;
+	for (int i = 0; i < 20 && mit_status_count == previous; ++i) HAL_Delay(1);
+	if (mit_status_count == previous || mit_state != 0) return false;
+	previous = mit_status_count;
+	if (!RobStride_Motor_MIT_Enable()) return false;
+	for (int i = 0; i < 20 && mit_status_count == previous; ++i) HAL_Delay(1);
+	if (mit_status_count == previous || mit_state != 0x80) {
+		RobStride_Motor_MIT_Disable();
+		return false;
+	}
+	MIT_Type = mode;
+	return true;
 }
 
 //MIT设置电机ID
@@ -381,7 +416,7 @@ void RobStride_Motor::RobStride_Motor_MIT_SetMotorId(uint8_t F_CMD)
 void RobStride_Motor::RobStride_Motor_MIT_Control(float Angle, float Speed, float Kp, float Kd, float Torque)
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = CAN_ID; 	//设置标准ID
 	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
 	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
@@ -394,34 +429,34 @@ void RobStride_Motor::RobStride_Motor_MIT_Control(float Angle, float Speed, floa
 	txdata[5] = float_to_uint(Kd, KD_MIN, KD_MAX, 12)>>4;
 	txdata[6] = float_to_uint(Kd, KD_MIN, KD_MAX, 12)<<4 | float_to_uint(Torque, T_MIN, T_MAX, 12)>>8;
 	txdata[7] = float_to_uint(Torque, T_MIN, T_MAX, 12);
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox); 	//发送CAN消息
+	mit_target_queued = HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT位置模式
 void RobStride_Motor::RobStride_Motor_MIT_PositionControl(float position_rad, float speed_rad_per_s)
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = (1 << 8) | CAN_ID; 	//设置标准ID
 	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
 	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
 	txMsg.DLC = 8; 	//设置数据长度
 	memcpy(&txdata[0], &position_rad, 4); 	//将位置数据复制到发送数据数组中
 	memcpy(&txdata[4], &speed_rad_per_s, 4); 	//将速度数据复制到发送数据数组中
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox); 	//发送CAN消息
+	mit_target_queued = HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 // MIT模式速度控制实现
 void RobStride_Motor::RobStride_Motor_MIT_SpeedControl(float speed_rad_per_s, float current_limit)
 {
 	uint8_t txdata[8] = {0}; 	//定义发送数据数组
-	CAN_TxHeaderTypeDef txMsg; 	//发送邮箱
+	CAN_TxHeaderTypeDef txMsg = {}; 	//发送邮箱
 	txMsg.StdId = (2 << 8) | CAN_ID;
 	txMsg.IDE = CAN_ID_STD; 	//设置标识符类型
 	txMsg.RTR = CAN_RTR_DATA; 	//设置远程传输请求
 	txMsg.DLC = 8; 	//设置数据长度
 	memcpy(&txdata[0], &speed_rad_per_s, 4);
 	memcpy(&txdata[4], &current_limit, 4);
-	HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox);
+	mit_target_queued = HAL_CAN_AddTxMessage(&hcan, &txMsg, txdata, &Mailbox) == HAL_OK;
 }
 
 //MIT零点设置模式
