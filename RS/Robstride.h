@@ -102,6 +102,10 @@ enum MIT_TYPE
     speedControl = 2
 };
 
+enum MITDiagnosticState {
+    MITIdle, MITAwaitingReply, MITReplyObserved, MITTimedOut, MITClearQueued, MITSendFailed
+};
+
 //RobStride_Motor电机
 class RobStride_Motor
 {
@@ -109,21 +113,39 @@ private:
 	uint8_t CAN_ID;						//CAN ID   (默认127(0x7f) 可以通过上位机和通信类型1查看)
 	uint64_t Unique_ID;					//64位MCU唯一标识符
 	uint16_t Master_CAN_ID;		//主机ID  （会在初始化函数中设定为0x1F）
+	bool mit_target_queued;
 	float (*Motor_Offset_MotoFunc)(float Motor_Tar);
 
 	Motor_Set Motor_Set_All;		//设定值
 	uint8_t error_code;
 
 	bool MIT_Mode;			//MIT模式
+	volatile uint32_t mit_status_count;
+	volatile uint8_t mit_state;
+	bool QueueMITType(uint8_t type);
 	MIT_TYPE MIT_Type;		//MIT模式类型
 
 	void Set_MIT_Mode(bool MIT_Mode);
+	volatile MITDiagnosticState mit_diagnostic;
+	volatile bool mit_fault_latched;
+	volatile uint32_t mit_generation;
+	bool mit_starting;
+	bool MITStartupBlocked() const;
+	void WaitForMITStatus(uint32_t previous);
+	volatile uint32_t mit_query_time;
+	volatile uint32_t mit_fault_word;
 	void Set_MIT_Type(MIT_TYPE MIT_Type);
 
 public:
 	float output;
 	int Can_Motor;
 	Motor_Pos_RobStride_Info Pos_Info;		//回传值
+	MITDiagnosticState MITDiagnosticStatus() const;
+	bool MITFaultLatched() const { return mit_fault_latched; }
+	uint32_t MITGeneration() const { return mit_generation; }
+	// Caller must independently verify a safe, quiet, fault-free session.
+	bool AcknowledgeMITResync(uint32_t observed_generation);
+	uint32_t MITFaultWord() const { return mit_fault_word; }
 	data_read_write drw;      						//电机数据
 	RobStride_Motor(uint8_t CAN_Id, bool MIT_Mode);
 	RobStride_Motor(float (*Offset_MotoFunc)(float Motor_Tar) , uint8_t CAN_Id, bool MIT_mode);
@@ -144,13 +166,15 @@ public:
 	void Set_ZeroPos();
 	
 
+	bool StartMIT(MIT_TYPE mode);
+	bool LastMITTargetQueued() const { return mit_target_queued; }
 	bool Get_MIT_Mode();
 	MIT_TYPE get_MIT_Type();
 	void RobStride_Motor_MIT_Control(float Angle, float Speed, float Kp, float Kd, float Torque);
 	void RobStride_Motor_MIT_PositionControl(float position_rad, float speed_rad_per_s);
 	void RobStride_Motor_MIT_SpeedControl(float speed_rad_per_s, float current_limit);
-	void RobStride_Motor_MIT_Enable();
-	void RobStride_Motor_MIT_Disable();
+	bool RobStride_Motor_MIT_Enable();
+	bool RobStride_Motor_MIT_Disable();
 	void RobStride_Motor_MIT_SetZeroPos();
 	void RobStride_Motor_MIT_ClearOrCheckError(uint8_t F_CMD);
 	void RobStride_Motor_MIT_SetMotorType(uint8_t F_CMD);
